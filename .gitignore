@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+build/
+dist/
+installer_out/
+*.spec
+.venv/
+venv/
+*.egg-info/
+.DS_Store

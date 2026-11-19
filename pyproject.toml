@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "goldpan"
+version = "0.3.0b0"
+description = "Fast, offline data extraction from receipts and bank statements - one row per picture or PDF."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+authors = [{name = "Applied AI Mates", email = "info@appliedaimates.au"}]
+dependencies = [
+    "rapidocr>=3.0",
+    "onnxruntime>=1.17",
+    "pdfplumber>=0.11",
+    "pypdfium2>=4.30",
+    "openpyxl>=3.1",
+]
+
+[project.urls]
+Homepage = "https://appliedaimates.au"
+
+[project.gui-scripts]
+goldpan = "goldpan:main"
+
+[tool.setuptools]
+py-modules = ["goldpan"]
