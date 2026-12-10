@@ -54,6 +54,11 @@ def _engine():
     """Load the OCR model lazily, so text-only PDFs never pay the start-up cost."""
     global _ocr
     if _ocr is None:
+        try:  # official Windows builds of ONNX Runtime emit optional diagnostic events by default
+            import onnxruntime
+            onnxruntime.disable_telemetry_events()
+        except Exception:
+            pass
         from rapidocr import RapidOCR
         _ocr = RapidOCR()
     return _ocr

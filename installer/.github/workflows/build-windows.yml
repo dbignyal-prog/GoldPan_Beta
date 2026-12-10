@@ -1,0 +1,58 @@
+name: Build Windows installer
+
+on:
+  push:
+    tags: ["v*"]          # e.g. git tag v0.3.0-beta && git push --tags
+  workflow_dispatch: {}   # or run it by hand from the Actions tab
+
+permissions:
+  contents: write         # needed to attach the installer to a GitHub Release
+
+env:
+  APP_NAME: Goldpan_03_Beta   # keep in sync with APP_NAME in goldpan.py
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Build the app with PyInstaller
+        shell: pwsh
+        run: |
+          $extra = @()
+          if (Test-Path logo.png) { $extra += @("--add-data", "logo.png;.") }
+          python -m PyInstaller --noconfirm --onedir --windowed `
+            --name $env:APP_NAME `
+            --collect-all rapidocr --collect-all pypdfium2 `
+            @extra goldpan.py
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "0.0.0-dev" }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\goldpan.iss "/DAppName=$env:APP_NAME" "/DAppVersion=$ver"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: installer_out/*.exe
+
+      - name: Attach to GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: installer_out/*.exe
+          prerelease: true
