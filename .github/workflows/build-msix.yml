@@ -1,0 +1,91 @@
+name: Build Microsoft Store package (MSIX)
+
+on:
+  workflow_dispatch: {}
+
+env:
+  APP_NAME: Goldpan_03_Beta
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller pillow
+
+      - name: Build the app with PyInstaller
+        shell: pwsh
+        run: |
+          $extra = @()
+          if (Test-Path logo.png) { $extra += @("--add-data", "logo.png;.") }
+          python -m PyInstaller --noconfirm --clean --onedir --windowed `
+            --name $env:APP_NAME `
+            --collect-all rapidocr --collect-all pypdfium2 `
+            @extra goldpan.py
+
+      - name: Smoke test the built app (headless, on the sample documents)
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "dist\$env:APP_NAME\$env:APP_NAME.exe"
+          $out = Join-Path $PWD "selftest.csv"
+          $docs = Join-Path $PWD "sample_docs"
+          $p = Start-Process -FilePath $exe -ArgumentList @("--selftest", $docs, $out) -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Self-test exited with code $($p.ExitCode)" }
+          $rows = Import-Csv $out
+          $rows | Format-Table File, Merchant, Date, Total, GST, ABN, Review -AutoSize | Out-String | Write-Host
+          if ($rows.Count -lt 8) { throw "Expected 8 sample files, read $($rows.Count)" }
+          $cafe = $rows | Where-Object { $_.File -eq "receipt1_cafe.png" }
+          if ($cafe.Total -ne '$15.50') { throw "Unexpected total for the cafe receipt: $($cafe.Total)" }
+          $scan = $rows | Where-Object { $_.File -eq "receipt7_scanned.pdf" }
+          if ($scan.Total -ne '$22.49') { throw "Unexpected total for the scanned PDF: $($scan.Total)" }
+          Write-Host "Smoke test passed."
+
+      - name: Write the Store identity from repository variables
+        shell: pwsh
+        env:
+          STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+          STORE_DISPLAY_NAME: ${{ vars.STORE_DISPLAY_NAME }}
+          STORE_VERSION: ${{ vars.STORE_VERSION }}
+        run: |
+          if ($env:STORE_IDENTITY_NAME -and $env:STORE_PUBLISHER -and $env:STORE_PUBLISHER_DISPLAY_NAME) {
+            $version = if ($env:STORE_VERSION) { $env:STORE_VERSION } else { "1.0.0.0" }
+            $display = if ($env:STORE_DISPLAY_NAME) { $env:STORE_DISPLAY_NAME } else { $env:APP_NAME }
+            @(
+              "IDENTITY_NAME=$env:STORE_IDENTITY_NAME",
+              "PUBLISHER=$env:STORE_PUBLISHER",
+              "PUBLISHER_DISPLAY_NAME=$env:STORE_PUBLISHER_DISPLAY_NAME",
+              "DISPLAY_NAME=$display",
+              "VERSION=$version"
+            ) | Set-Content -Path msix\store_ids.txt -Encoding utf8
+            Write-Host "Using the Store identity from repository variables."
+          } else {
+            Write-Host "::warning::Store identity variables are not set - this builds a TEST package that the Store will reject."
+          }
+
+      - name: Make sure makeappx is available
+        shell: pwsh
+        run: |
+          $found = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1
+          if ($found) { Write-Host "Found $($found.FullName)" }
+          else {
+            Write-Host "makeappx.exe not found - installing the Windows SDK"
+            choco install windows-sdk-10-version-2004-all -y --no-progress
+          }
+
+      - name: Build the MSIX package
+        run: python msix\build_msix.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-package
+          path: installer_out/*.msix
