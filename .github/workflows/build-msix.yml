@@ -1,15 +1,15 @@
 name: Build Microsoft Store package (MSIX)
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch: {}      # run it by hand from the Actions tab
 
 env:
-  APP_NAME: Goldpan_03_Beta
+  APP_NAME: Goldpan_03_Beta  # name of the .exe PyInstaller creates (keep in sync with goldpan.py)
 
 jobs:
   msix:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 45     # a stuck run stops after 45 minutes instead of 6 hours
     steps:
       - uses: actions/checkout@v4
 
@@ -29,29 +29,30 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller pillow
 
-      - name: Build the app with PyInstaller
+      - name: Build a console copy of the app (for CI testing only)
         timeout-minutes: 25
         shell: pwsh
         run: |
-          $extra = @()
-          if (Test-Path logo.png) { $extra += @("--add-data", "logo.png;.") }
-          python -m PyInstaller --noconfirm --clean --onedir --windowed `
-            --name $env:APP_NAME `
-            --collect-all rapidocr --collect-all pypdfium2 `
-            @extra goldpan.py
+          python -m PyInstaller --noconfirm --clean --onedir --console `
+            --name "${env:APP_NAME}_ci" --distpath dist_ci --workpath build_ci --specpath build_ci `
+            --collect-all rapidocr --collect-all pypdfium2 goldpan.py
 
-      - name: Smoke test the built app (headless, on the sample documents)
-        timeout-minutes: 10
+      - name: Smoke test the built app on the sample documents
+        timeout-minutes: 12
         shell: pwsh
         run: |
-          $exe = Join-Path $PWD "dist\$env:APP_NAME\$env:APP_NAME.exe"
-          $out = Join-Path $PWD "selftest.csv"
+          $exe  = Join-Path $PWD "dist_ci\${env:APP_NAME}_ci\${env:APP_NAME}_ci.exe"
           $docs = Join-Path $PWD "sample_docs"
-          $p = Start-Process -FilePath $exe -ArgumentList @("--selftest", "`"$docs`"", "`"$out`"") -PassThru
-          if (-not $p.WaitForExit(300000)) {
-            $p.Kill()
-            throw "Self-test did not finish within 5 minutes (the app probably opened its window instead of running headless)."
-          }
+          $out  = Join-Path $PWD "selftest.csv"
+          $log  = Join-Path $PWD "selftest_stdout.txt"
+          $err  = Join-Path $PWD "selftest_stderr.txt"
+          $p = Start-Process -FilePath $exe -ArgumentList @("--selftest", "`"$docs`"", "`"$out`"") -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError $err
+          $finished = $p.WaitForExit(300000)
+          Write-Host "---- stdout ----"
+          if (Test-Path $log) { Get-Content $log | Write-Host }
+          Write-Host "---- stderr (last 60 lines) ----"
+          if (Test-Path $err) { Get-Content $err | Select-Object -Last 60 | Write-Host }
+          if (-not $finished) { $p.Kill(); throw "Self-test did not finish within 5 minutes - the output above shows the last file it was reading." }
           if ($p.ExitCode -ne 0) { throw "Self-test exited with code $($p.ExitCode)" }
           $rows = Import-Csv $out
           $rows | Format-Table File, Merchant, Date, Total, GST, ABN, Review -AutoSize | Out-String | Write-Host
@@ -61,6 +62,17 @@ jobs:
           $scan = $rows | Where-Object { $_.File -eq "receipt7_scanned.pdf" }
           if ($scan.Total -ne '$22.49') { throw "Unexpected total for the scanned PDF: $($scan.Total)" }
           Write-Host "Smoke test passed."
+
+      - name: Build the app for the Store package (windowed)
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          $extra = @()
+          if (Test-Path logo.png) { $extra += @("--add-data", "logo.png;.") }
+          python -m PyInstaller --noconfirm --clean --onedir --windowed `
+            --name $env:APP_NAME `
+            --collect-all rapidocr --collect-all pypdfium2 `
+            @extra goldpan.py
 
       - name: Write the Store identity from repository variables
         shell: pwsh
