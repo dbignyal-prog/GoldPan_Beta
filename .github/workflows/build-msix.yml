@@ -9,8 +9,16 @@ env:
 jobs:
   msix:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check goldpan.py is the new version (has the self-test mode)
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path goldpan.py -Pattern 'selftest' -Quiet)) {
+            throw "goldpan.py in this repo is the OLD version (no self-test mode). Upload the new goldpan.py and run again."
+          }
 
       - uses: actions/setup-python@v5
         with:
@@ -22,6 +30,7 @@ jobs:
           python -m pip install -r requirements.txt pyinstaller pillow
 
       - name: Build the app with PyInstaller
+        timeout-minutes: 25
         shell: pwsh
         run: |
           $extra = @()
@@ -32,12 +41,17 @@ jobs:
             @extra goldpan.py
 
       - name: Smoke test the built app (headless, on the sample documents)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $exe = Join-Path $PWD "dist\$env:APP_NAME\$env:APP_NAME.exe"
           $out = Join-Path $PWD "selftest.csv"
           $docs = Join-Path $PWD "sample_docs"
-          $p = Start-Process -FilePath $exe -ArgumentList @("--selftest", $docs, $out) -Wait -PassThru
+          $p = Start-Process -FilePath $exe -ArgumentList @("--selftest", "`"$docs`"", "`"$out`"") -PassThru
+          if (-not $p.WaitForExit(300000)) {
+            $p.Kill()
+            throw "Self-test did not finish within 5 minutes (the app probably opened its window instead of running headless)."
+          }
           if ($p.ExitCode -ne 0) { throw "Self-test exited with code $($p.ExitCode)" }
           $rows = Import-Csv $out
           $rows | Format-Table File, Merchant, Date, Total, GST, ABN, Review -AutoSize | Out-String | Write-Host
@@ -73,6 +87,7 @@ jobs:
           }
 
       - name: Make sure makeappx is available
+        timeout-minutes: 20
         shell: pwsh
         run: |
           $found = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1
@@ -83,6 +98,7 @@ jobs:
           }
 
       - name: Build the MSIX package
+        timeout-minutes: 10
         run: python msix\build_msix.py
 
       - uses: actions/upload-artifact@v4
