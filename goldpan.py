@@ -323,9 +323,20 @@ def run_ui(extension=None):
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
 
+    try:  # crisp text on high-DPI Windows screens instead of a blurry, oversized window
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        pass
     root = tk.Tk()
     root.title(f"{APP_NAME} - {COMPANY}")
-    root.geometry("1050x720")
+    # Size everything for the screen: display scaling (125%, 150%...) and small laptop screens.
+    scale = max(1.0, float(root.tk.call("tk", "scaling")) * 72 / 96)
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    win_w, win_h = min(int(1050 * scale), int(sw * 0.92)), min(int(720 * scale), int(sh * 0.88))
+    root.geometry(f"{win_w}x{win_h}+{max(0, (sw - win_w) // 2)}+{max(0, (sh - win_h) // 4)}")
+    root.minsize(min(int(760 * scale), win_w), min(int(520 * scale), win_h))
+    ttk.Style(root).configure("Treeview", rowheight=int(22 * scale))
     ext = extension  # optional add-on (None in the open-source build)
 
     folder = tk.StringVar()
@@ -367,8 +378,9 @@ def run_ui(extension=None):
     if lp:
         try:
             img = tk.PhotoImage(file=str(lp))
-            if img.height() > 56:
-                img = img.subsample(max(1, img.height() // 48))
+            target = int(48 * scale)
+            if img.height() > target + 8:
+                img = img.subsample(max(1, round(img.height() / target)))
             root._logo = img  # keep a reference or Tk drops it
             tk.Label(header, image=img, bg=BRAND_COLOUR).pack(side="left", padx=(12, 4), pady=8)
         except Exception:
@@ -389,7 +401,7 @@ def run_ui(extension=None):
         banner = tk.Frame(root)
         banner.pack(fill="x")
         banner_lbl = tk.Label(banner, anchor="w", justify="left", padx=10, pady=6,
-                              wraplength=640, fg="#1A1A1A")
+                              wraplength=int(640 * scale), fg="#1A1A1A")
         banner_lbl.pack(side="left", fill="x", expand=True)
         for label, fn in reversed(list(getattr(ext, "actions", []))):
             ttk.Button(banner, text=label,
@@ -422,7 +434,8 @@ def run_ui(extension=None):
     bar.pack(fill="x", padx=8, pady=6)
 
     footer = ttk.Label(
-        root, font=("Helvetica", 9), anchor="center", padding=(0, 4),
+        root, font=("Helvetica", 9), anchor="center", justify="center", padding=(0, 4),
+        wraplength=max(300, win_w - 30),
         text=f"\u00a9 {dt.date.today().year} {COMPANY}  \u00b7  ABN {COMPANY_ABN}  \u00b7  {COMPANY_EMAIL}"
              "  \u00b7  Runs entirely on your computer - your documents never leave it.")
     footer.pack(side="bottom", fill="x")
@@ -435,7 +448,7 @@ def run_ui(extension=None):
         tree["columns"] = headers
         for h in headers:
             tree.heading(h, text=h)
-            tree.column(h, width={"File": 190, "Review": 420}.get(h, 140), anchor="w")
+            tree.column(h, width=int({"File": 190, "Review": 420}.get(h, 140) * scale), anchor="w")
 
     def add_row(row, headers):
         tree.insert("", "end", values=[row.get(h, "") for h in headers],
