@@ -558,8 +558,28 @@ def run_ui(extension=None):
     root.mainloop()
 
 
+def selftest(folder, out_csv):
+    """Headless check used by the build pipeline: run the default columns over every file in a folder
+    and write a CSV. Exit code 0 only if at least one file was read and none failed."""
+    cols = parse_columns("Merchant\nDate\nTotal\nGST\nABN")
+    files = sorted(f for f in Path(folder).iterdir() if f.suffix.lower() in IMG_EXT)
+    rows = [process_one(str(f), cols) for f in files]
+    headers = ["File"] + [c for c, _ in cols] + ["OCR confidence", "Review"]
+    with open(out_csv, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(headers)
+        for r in rows:
+            w.writerow([r.get(h, "") for h in headers])
+    failed = [r for r in rows if str(r.get("Review", "")).startswith("Error")]
+    return 0 if rows and not failed else 1
+
+
 def main():
     mp.freeze_support()
+    if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
+        if len(sys.argv) < 4:
+            sys.exit(2)  # usage: --selftest <folder> <output.csv>; never open the window in test mode
+        sys.exit(selftest(sys.argv[2], sys.argv[3]))
     run_ui()
 
 
