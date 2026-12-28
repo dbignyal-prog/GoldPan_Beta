@@ -1,0 +1,9 @@
+# Copy this file to store_ids.txt and fill it in from Partner Center:
+#   your app > Product management > Product identity
+# Values are case-sensitive and must match exactly. Leave store_ids.txt out of Git.
+IDENTITY_NAME=1234AppliedAIMates.Goldpan
+PUBLISHER=CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
+PUBLISHER_DISPLAY_NAME=Applied AI Mates
+DISPLAY_NAME=Goldpan_03_Beta
+# Store rules: four numbers, first one not 0, last one must be 0. Raise it for every update (1.1.0.0, 1.2.0.0 ...)
+VERSION=1.0.0.0
