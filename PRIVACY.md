@@ -14,4 +14,4 @@ Goldpan_03_Beta is a free, open-source tool by Applied AI Mates (ABN 89 962 019 
 
 **Questions:** info@appliedaimates.au
 
-Last updated: [date]
+Last updated: 29-12-2026
